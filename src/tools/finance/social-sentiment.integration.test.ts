@@ -32,9 +32,9 @@ test('exposes the optional tool through native binding, concurrency, and prompt 
   expect(getTools('gpt-5.5').map((tool) => tool.name)).toContain('social_sentiment');
   const registered = getTools('gpt-5.5').find((tool) => tool.name === 'social_sentiment')!;
   const schema = convertToOpenAITool(registered).function.parameters;
-  expect(schema.properties).toHaveProperty('from');
-  expect(schema.properties).toHaveProperty('to');
-  expect(schema.properties).not.toHaveProperty('days');
+  expect(schema).toHaveProperty('properties.from');
+  expect(schema).toHaveProperty('properties.to');
+  expect(schema).not.toHaveProperty('properties.days');
   expect(getToolConcurrencyMap('gpt-5.5').get('social_sentiment')).toBe(true);
   expect(buildCompactToolDescriptions('gpt-5.5')).toContain('**social_sentiment**: Compare source-specific stock attention');
   expect(buildSystemPrompt('gpt-5.5')).toContain('**social_sentiment**: Compare source-specific stock attention');
