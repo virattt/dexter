@@ -47,7 +47,10 @@ test('native executor returns and stores source identity, nulls, and provenance 
     const companyName = 'Tesla, Inc.' + ' synthetic'.repeat(6_000);
     process.env.ADANOS_API_KEY = 'synthetic-adanos-key';
     globalThis.fetch = mock(async () => Response.json({
-      period_days: 1, stocks: [{ ticker: 'TSLA', company_name: companyName, mentions: 3, bullish_pct: null }],
+      period_days: 1, stocks: [
+        { ticker: 'TSLA', company_name: companyName, mentions: 3, bullish_pct: null, bearish_pct: null },
+        { ticker: 'NVDA', company_name: 'NVIDIA Corporation', mentions: 5, bullish_pct: 20, bearish_pct: 30 },
+      ],
     })) as unknown as typeof fetch;
     const registry = getToolRegistry('gpt-5.5');
     const executor = new AgentToolExecutor(new Map(registry.map((entry) => [entry.name, entry.tool])), getToolConcurrencyMap('gpt-5.5'));
@@ -55,7 +58,7 @@ test('native executor returns and stores source identity, nulls, and provenance 
     const events = [];
     for await (const event of executor.executeAll(new AIMessage({
       content: '', tool_calls: [{ id: 'synthetic-call', name: 'social_sentiment', args: {
-        tickers: ['TSLA'], from: '2026-11-01', to: '2026-11-01', sources: ['reddit'],
+        tickers: ['TSLA', 'NVDA'], from: '2026-11-01', to: '2026-11-01', sources: ['reddit'],
       } }],
     }), context)) events.push(event);
     const end = events.find((event) => event.type === 'tool_end');
@@ -63,11 +66,12 @@ test('native executor returns and stores source identity, nulls, and provenance 
     if (!end || end.type !== 'tool_end') throw new Error('Native executor did not return a result');
     const result = JSON.parse(end.result);
     expect(result.data.stocks[0].sources.reddit).toMatchObject({
-      ticker: 'TSLA', company_name: companyName, status: 'ok', mentions: 3, bullish_pct: null,
+      ticker: 'TSLA', company_name: companyName, status: 'ok', mentions: 3, bullish_pct: null, bearish_pct: null,
     });
-    expect(result.sourceUrls).toEqual(['https://api.adanos.com/reddit/stocks/v1/compare?tickers=TSLA&from=2026-11-01&to=2026-11-01']);
+    expect(result.data.stocks[1].sources.reddit).toMatchObject({ ticker: 'NVDA', bullish_pct: 20, bearish_pct: 30 });
+    expect(result.sourceUrls).toEqual(['https://api.adanos.com/reddit/stocks/v1/compare?tickers=TSLA%2CNVDA&from=2026-11-01&to=2026-11-01']);
     expect(context.scratchpad.getToolCallRecords()).toEqual([{
-      tool: 'social_sentiment', args: { tickers: ['TSLA'], from: '2026-11-01', to: '2026-11-01', sources: ['reddit'] }, result: end.result,
+      tool: 'social_sentiment', args: { tickers: ['TSLA', 'NVDA'], from: '2026-11-01', to: '2026-11-01', sources: ['reddit'] }, result: end.result,
     }]);
     expect(context.scratchpad.getToolResults()).toContain('"bullish_pct":null');
     expect(context.scratchpad.getToolResults()).toContain('Tesla, Inc.');

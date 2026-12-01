@@ -33,6 +33,7 @@ const commonRow = z.object({
   company_name: z.string().nullable().optional().default(null),
   buzz_score: z.number().min(0).max(100).nullable().optional().default(null),
   bullish_pct: z.number().min(0).max(100).nullable().optional().default(null),
+  bearish_pct: z.number().min(0).max(100).nullable().optional().default(null),
   sentiment_score: z.number().min(-1).max(1).nullable().optional().default(null),
   trend: z.enum(['rising', 'falling', 'stable']).nullable().optional().default(null),
 });

@@ -8,7 +8,7 @@ const input = { tickers: ['TSLA'], from: '2026-11-01', to: '2026-11-07', sources
 const redditRow = {
   ticker: 'TSLA', company_name: 'Tesla, Inc.', mentions: 2, unique_posts: 1,
   subreddit_count: 1, total_upvotes: -1, buzz_score: 40.2, bullish_pct: 0,
-  sentiment_score: null, trend: 'stable',
+  sentiment_score: null, bearish_pct: null, trend: 'stable',
 };
 function response(stocks: unknown[], period_days = 7) {
   return Response.json({ period_days, stocks });
@@ -26,6 +26,12 @@ afterEach(() => {
 });
 
 describe('social_sentiment source contract', () => {
+  test('preserves bearish percentages independently of bullish and neutral mentions', async () => {
+    globalThis.fetch = mock(async () => response([{ ...redditRow, bullish_pct: 20, bearish_pct: 30 }])) as unknown as typeof fetch;
+    const result = await invoke();
+    expect(result.data.stocks[0].sources.reddit).toMatchObject({ bullish_pct: 20, bearish_pct: 30 });
+  });
+
   test('sends explicit dates, deduplicates normalized tickers, and retains source provenance', async () => {
     const requests: { url: string; init?: RequestInit }[] = [];
     globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -54,8 +60,8 @@ describe('social_sentiment source contract', () => {
     const result = await invoke({ ...input, tickers: ['BNY'], sources: ['x', 'polymarket'] });
     expect(result.data.stocks[0]).toEqual({
       ticker: 'BNY', sources: {
-        x: { status: 'ok', ticker: 'BNY', company_name: 'Legacy source issuer', mentions: 4, unique_tweets: 2, total_upvotes: 0, sentiment_score: 0, buzz_score: null, bullish_pct: null, trend: null },
-        polymarket: { status: 'ok', ticker: 'BNY', company_name: 'Graph source issuer', trade_count: 0, market_count: 5, current_market_count: 2, total_liquidity: 10, sentiment_score: null, buzz_score: null, bullish_pct: null, trend: null },
+        x: { status: 'ok', ticker: 'BNY', company_name: 'Legacy source issuer', mentions: 4, unique_tweets: 2, total_upvotes: 0, sentiment_score: 0, buzz_score: null, bullish_pct: null, bearish_pct: null, trend: null },
+        polymarket: { status: 'ok', ticker: 'BNY', company_name: 'Graph source issuer', trade_count: 0, market_count: 5, current_market_count: 2, total_liquidity: 10, sentiment_score: null, buzz_score: null, bullish_pct: null, bearish_pct: null, trend: null },
       },
     });
   });
@@ -69,7 +75,7 @@ describe('social_sentiment source contract', () => {
     }) as unknown as typeof fetch;
     const result = await invoke({ ...input, sources: undefined });
     expect(result.data.stocks[0].sources).toEqual({
-      reddit: { status: 'ok', ticker: 'TSLA', company_name: null, mentions: 0, buzz_score: 0, unique_posts: null, subreddit_count: null, total_upvotes: null, bullish_pct: null, sentiment_score: null, trend: null },
+      reddit: { status: 'ok', ticker: 'TSLA', company_name: null, mentions: 0, buzz_score: 0, unique_posts: null, subreddit_count: null, total_upvotes: null, bullish_pct: null, bearish_pct: null, sentiment_score: null, trend: null },
       x: { status: 'error', error: 'HTTP 403' },
       polymarket: { status: 'missing' },
     });
