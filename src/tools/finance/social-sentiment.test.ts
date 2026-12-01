@@ -1,369 +1,152 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { socialSentimentTool } from './social-sentiment.js';
-import { getToolRegistry } from '../registry.js';
 
 const originalFetch = globalThis.fetch;
-const originalAdanosApiKey = process.env.ADANOS_API_KEY;
-
-function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-    ...init,
-  });
+const originalKey = process.env.ADANOS_API_KEY;
+type ToolInput = Parameters<typeof socialSentimentTool.invoke>[0];
+const input = { tickers: ['TSLA'], from: '2026-11-01', to: '2026-11-07', sources: ['reddit' as const] };
+const redditRow = {
+  ticker: 'TSLA', company_name: 'Tesla, Inc.', mentions: 2, unique_posts: 1,
+  subreddit_count: 1, total_upvotes: -1, buzz_score: 40.2, bullish_pct: 0,
+  sentiment_score: null, trend: 'stable',
+};
+function response(stocks: unknown[], period_days = 7) {
+  return Response.json({ period_days, stocks });
 }
+async function invoke(args: Record<string, unknown> = input) {
+  return JSON.parse(await socialSentimentTool.invoke(args as ToolInput) as string);
+}
+beforeEach(() => {
+  process.env.ADANOS_API_KEY = 'synthetic-adanos-key';
+});
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  if (originalKey === undefined) delete process.env.ADANOS_API_KEY;
+  else process.env.ADANOS_API_KEY = originalKey;
+});
 
-describe('socialSentimentTool', () => {
-  beforeEach(() => {
-    process.env.ADANOS_API_KEY = 'sk_test_adanos';
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-    if (originalAdanosApiKey === undefined) {
-      delete process.env.ADANOS_API_KEY;
-    } else {
-      process.env.ADANOS_API_KEY = originalAdanosApiKey;
-    }
-  });
-
-  test('returns normalized cross-source sentiment snapshots and averages', async () => {
-    const fetchMock = mock(async (url: string | URL) => {
-      const href = String(url);
-
-      if (href.includes('/reddit/stocks/v1/compare')) {
-        return jsonResponse({
-          stocks: [
-            {
-              ticker: 'TSLA',
-              buzz_score: 81.2,
-              bullish_pct: 46,
-              trend: 'rising',
-              sentiment_score: 0.14,
-              mentions: 647,
-              unique_posts: 211,
-              subreddit_count: 23,
-              total_upvotes: 4120,
-            },
-            {
-              ticker: 'NVDA',
-              buzz_score: 60.0,
-              bullish_pct: 52,
-              trend: 'stable',
-              sentiment_score: 0.11,
-              mentions: 180,
-              unique_posts: 99,
-              subreddit_count: 14,
-              total_upvotes: 1440,
-            },
-          ],
-        });
-      }
-
-      if (href.includes('/x/stocks/v1/compare')) {
-        return jsonResponse({
-          stocks: [
-            {
-              ticker: 'TSLA',
-              buzz_score: 86.4,
-              bullish_pct: 58,
-              trend: 'falling',
-              sentiment_score: 0.29,
-              mentions: 2650,
-              unique_tweets: 392,
-              total_upvotes: 95000,
-            },
-            {
-              ticker: 'NVDA',
-              buzz_score: 74.8,
-              bullish_pct: 61,
-              trend: 'rising',
-              sentiment_score: 0.34,
-              mentions: 1480,
-              unique_tweets: 201,
-              total_upvotes: 42000,
-            },
-          ],
-        });
-      }
-
-      if (href.includes('/polymarket/stocks/v1/compare')) {
-        return jsonResponse({
-          stocks: [
-            {
-              ticker: 'TSLA',
-              buzz_score: 55.7,
-              bullish_pct: 72,
-              trend: 'stable',
-              sentiment_score: 0.41,
-              trade_count: 3731,
-              market_count: 71,
-              total_liquidity: 8400000,
-            },
-            {
-              ticker: 'NVDA',
-              buzz_score: 0.0,
-              bullish_pct: null,
-              trend: null,
-              sentiment_score: null,
-              trade_count: 0,
-              market_count: 0,
-              total_liquidity: 0,
-            },
-          ],
-        });
-      }
-
-      throw new Error(`Unexpected fetch URL: ${href}`);
-    });
-
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const rawResult = await socialSentimentTool.invoke({
-      tickers: ['tsla', '$nvda'],
-      days: 7,
-    });
-    const result = JSON.parse(rawResult as string);
-
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(result.sourceUrls).toEqual([
-      'https://api.adanos.org/reddit/stocks/v1/compare?tickers=TSLA%2CNVDA&days=7',
-      'https://api.adanos.org/x/stocks/v1/compare?tickers=TSLA%2CNVDA&days=7',
-      'https://api.adanos.org/polymarket/stocks/v1/compare?tickers=TSLA%2CNVDA&days=7',
-    ]);
-
+describe('social_sentiment source contract', () => {
+  test('sends explicit dates, deduplicates normalized tickers, and retains source provenance', async () => {
+    const requests: { url: string; init?: RequestInit }[] = [];
+    globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(url), init });
+      return response([redditRow]);
+    }) as unknown as typeof fetch;
+    const result = await invoke({ ...input, tickers: [' tsla ', '$TSLA'], sources: ['reddit', 'reddit'] });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe('https://api.adanos.com/reddit/stocks/v1/compare?tickers=TSLA&from=2026-11-01&to=2026-11-07');
+    expect(requests[0].init?.headers).toEqual({ 'X-API-Key': 'synthetic-adanos-key' });
+    expect(requests[0].init?.redirect).toBe('error');
+    expect(requests[0].init?.signal).toBeInstanceOf(AbortSignal);
+    expect(result.sourceUrls).toEqual([requests[0].url]);
     expect(result.data).toEqual({
-      period_days: 7,
-      requested_sources: ['reddit', 'x', 'polymarket'],
-      stocks: [
-        {
-          ticker: 'TSLA',
-          average_buzz: 74.4,
-          average_bullish_pct: 58.7,
-          sources_with_data: 3,
-          sources_requested: 3,
-          sources: {
-            reddit: {
-              available: true,
-              buzz_score: 81.2,
-              bullish_pct: 46,
-              trend: 'rising',
-              sentiment_score: 0.14,
-              mentions: 647,
-              unique_posts: 211,
-              subreddit_count: 23,
-              total_upvotes: 4120,
-            },
-            x: {
-              available: true,
-              buzz_score: 86.4,
-              bullish_pct: 58,
-              trend: 'falling',
-              sentiment_score: 0.29,
-              mentions: 2650,
-              unique_tweets: 392,
-              total_upvotes: 95000,
-            },
-            polymarket: {
-              available: true,
-              buzz_score: 55.7,
-              bullish_pct: 72,
-              trend: 'stable',
-              sentiment_score: 0.41,
-              trade_count: 3731,
-              market_count: 71,
-              total_liquidity: 8400000,
-            },
-          },
-        },
-        {
-          ticker: 'NVDA',
-          average_buzz: 67.4,
-          average_bullish_pct: 56.5,
-          sources_with_data: 2,
-          sources_requested: 3,
-          sources: {
-            reddit: {
-              available: true,
-              buzz_score: 60.0,
-              bullish_pct: 52,
-              trend: 'stable',
-              sentiment_score: 0.11,
-              mentions: 180,
-              unique_posts: 99,
-              subreddit_count: 14,
-              total_upvotes: 1440,
-            },
-            x: {
-              available: true,
-              buzz_score: 74.8,
-              bullish_pct: 61,
-              trend: 'rising',
-              sentiment_score: 0.34,
-              mentions: 1480,
-              unique_tweets: 201,
-              total_upvotes: 42000,
-            },
-            polymarket: {
-              available: false,
-              buzz_score: null,
-              bullish_pct: null,
-              trend: null,
-              sentiment_score: null,
-              trade_count: 0,
-              market_count: 0,
-              total_liquidity: 0,
-            },
-          },
-        },
-      ],
+      from: '2026-11-01', to: '2026-11-07', period_days: 7, requested_sources: ['reddit'],
+      stocks: [{ ticker: 'TSLA', sources: { reddit: { status: 'ok', ...redditRow } } }],
+      source_errors: [],
     });
   });
 
-  test('keeps successful sources when one source fails', async () => {
-    const fetchMock = mock(async (url: string | URL) => {
-      const href = String(url);
-
-      if (href.includes('/reddit/stocks/v1/compare')) {
-        return jsonResponse({
-          stocks: [
-            {
-              ticker: 'TSLA',
-              buzz_score: 81.2,
-              bullish_pct: 46,
-              trend: 'rising',
-              sentiment_score: 0.14,
-              mentions: 647,
-              unique_posts: 211,
-              subreddit_count: 23,
-              total_upvotes: 4120,
-            },
-          ],
-        });
-      }
-
-      if (href.includes('/x/stocks/v1/compare')) {
-        return new Response('upstream failed', { status: 503, statusText: 'Service Unavailable' });
-      }
-
-      if (href.includes('/polymarket/stocks/v1/compare')) {
-        return jsonResponse({
-          stocks: [
-            {
-              ticker: 'TSLA',
-              buzz_score: 55.7,
-              bullish_pct: 72,
-              trend: 'stable',
-              sentiment_score: 0.41,
-              trade_count: 3731,
-              market_count: 71,
-              total_liquidity: 8400000,
-            },
-          ],
-        });
-      }
-
-      throw new Error(`Unexpected fetch URL: ${href}`);
-    });
-
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const rawResult = await socialSentimentTool.invoke({
-      tickers: ['TSLA'],
-      days: 7,
-    });
-    const result = JSON.parse(rawResult as string);
-
-    expect(result.data.source_errors).toEqual([
-      {
-        source: 'x',
-        error: 'x compare request failed: 503 Service Unavailable',
+  test('keeps X and Polymarket identities and meanings separate without averages', async () => {
+    globalThis.fetch = mock(async (url: string | URL | Request) => response([String(url).includes('/x/')
+      ? { ticker: 'BNY', company_name: 'Legacy source issuer', mentions: 4, unique_tweets: 2, total_upvotes: 0, sentiment_score: 0 }
+      : { ticker: 'BNY', company_name: 'Graph source issuer', trade_count: 0, market_count: 5, current_market_count: 2, total_liquidity: 10, bullish_pct: null },
+    ])) as unknown as typeof fetch;
+    const result = await invoke({ ...input, tickers: ['BNY'], sources: ['x', 'polymarket'] });
+    expect(result.data.stocks[0]).toEqual({
+      ticker: 'BNY', sources: {
+        x: { status: 'ok', ticker: 'BNY', company_name: 'Legacy source issuer', mentions: 4, unique_tweets: 2, total_upvotes: 0, sentiment_score: 0, buzz_score: null, bullish_pct: null, trend: null },
+        polymarket: { status: 'ok', ticker: 'BNY', company_name: 'Graph source issuer', trade_count: 0, market_count: 5, current_market_count: 2, total_liquidity: 10, sentiment_score: null, buzz_score: null, bullish_pct: null, trend: null },
       },
-    ]);
-    expect(result.data.stocks[0]).toMatchObject({
-      ticker: 'TSLA',
-      average_buzz: 68.5,
-      average_bullish_pct: 59.0,
-      sources_with_data: 2,
-      sources_requested: 3,
     });
   });
 
-  test('fails clearly when all requested sources fail', async () => {
-    const fetchMock = mock(async () => new Response('rate limited', { status: 429, statusText: 'Too Many Requests' }));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  test('distinguishes missing rows, zero activity, null metrics, and failed sources', async () => {
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes('/x/')) return new Response('private response body', { status: 403 });
+      if (href.includes('/polymarket/')) return response([]);
+      return response([{ ticker: 'TSLA', mentions: 0, buzz_score: 0 }]);
+    }) as unknown as typeof fetch;
+    const result = await invoke({ ...input, sources: undefined });
+    expect(result.data.stocks[0].sources).toEqual({
+      reddit: { status: 'ok', ticker: 'TSLA', company_name: null, mentions: 0, buzz_score: 0, unique_posts: null, subreddit_count: null, total_upvotes: null, bullish_pct: null, sentiment_score: null, trend: null },
+      x: { status: 'error', error: 'HTTP 403' },
+      polymarket: { status: 'missing' },
+    });
+    expect(result.data.source_errors).toEqual([{
+      source: 'x', url: 'https://api.adanos.com/x/stocks/v1/compare?tickers=TSLA&from=2026-11-01&to=2026-11-07', error: 'HTTP 403',
+    }]);
+    expect(JSON.stringify(result)).not.toContain('private response body');
+    expect(result.sourceUrls).toHaveLength(2);
+  });
 
-    await expect(
-      socialSentimentTool.invoke({
-        tickers: ['TSLA'],
-        days: 7,
-      }),
-    ).rejects.toThrow(
-      '[social_sentiment] All requested sentiment sources failed (reddit: reddit compare request failed: 429 Too Many Requests; x: x compare request failed: 429 Too Many Requests; polymarket: polymarket compare request failed: 429 Too Many Requests)',
+  test.each([
+    null,
+    { stocks: [] },
+    { period_days: 6, stocks: [] },
+    { period_days: 7, stocks: [null] },
+    { period_days: 7, stocks: [{ ticker: 'NVDA', mentions: 3 }] },
+    { period_days: 7, stocks: [redditRow, redditRow] },
+    { period_days: 7, stocks: [{ ...redditRow, buzz_score: '' }] },
+    { period_days: 7, stocks: [{ ...redditRow, mentions: -1 }] },
+  ])('does not turn a malformed, mismatched, or ambiguous response into zero activity %#', async (payload) => {
+    globalThis.fetch = mock(async () => Response.json(payload)) as unknown as typeof fetch;
+    await expect(invoke()).rejects.toThrow('All requested sentiment sources failed');
+  });
+
+  test('treats invalid JSON as a source error', async () => {
+    globalThis.fetch = mock(async () => new Response('{')) as unknown as typeof fetch;
+    await expect(invoke()).rejects.toThrow('Invalid compare response or period');
+  });
+
+  test('does not expose credentials or transport error text when every source fails', async () => {
+    globalThis.fetch = mock(async () => { throw new Error('synthetic-adanos-key private transport details'); }) as unknown as typeof fetch;
+    await expect(invoke({ ...input, sources: undefined })).rejects.toThrow(
+      '[social_sentiment] All requested sentiment sources failed (reddit: Request failed; x: Request failed; polymarket: Request failed)',
     );
   });
 
-  test('supports the full paid lookback window exposed by the API', async () => {
-    const fetchMock = mock(async (url: string | URL) => {
-      const href = String(url);
-      expect(href).toContain('days=90');
-      return jsonResponse({
-        stocks: [
-          {
-            ticker: 'TSLA',
-            buzz_score: 70.3,
-            bullish_pct: 55,
-            trend: 'stable',
-            sentiment_score: 0.18,
-            mentions: 1200,
-            unique_posts: 410,
-            subreddit_count: 38,
-            total_upvotes: 8200,
-          },
-        ],
-      });
-    });
+  test('propagates cancellation to the HTTP request', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let receivedSignal: AbortSignal | undefined;
+    globalThis.fetch = mock(async (_url: unknown, init?: RequestInit) => {
+      receivedSignal = init?.signal ?? undefined;
+      receivedSignal?.throwIfAborted();
+      return response([redditRow]);
+    }) as unknown as typeof fetch;
+    await expect(socialSentimentTool.invoke(input, { signal: controller.signal })).rejects.toThrow();
+    expect(receivedSignal?.aborted).toBe(true);
+  });
 
+  test('rejects direct invocation without a key before any request', async () => {
+    process.env.ADANOS_API_KEY = ' ';
+    const fetchMock = mock(async () => response([]));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(invoke()).rejects.toThrow('ADANOS_API_KEY is not set');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
-    const rawResult = await socialSentimentTool.invoke({
-      tickers: ['TSLA'],
-      days: 90,
-      sources: ['reddit'],
-    });
-    const result = JSON.parse(rawResult as string);
+  test.each([
+    { from: '2026-02-30' }, { from: '2026-11-08' }, { to: '9999-12-31' },
+    { from: '2026-01-01' }, { tickers: [' '] }, { tickers: ['TSLA,NVDA'] },
+    { tickers: Array(11).fill('TSLA') }, { sources: [] }, { sources: ['news'] },
+    { from: undefined, to: undefined, days: 7 },
+  ])('rejects invalid input without network activity %#', async (overrides) => {
+    const fetchMock = mock(async () => response([]));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(invoke({ ...input, ...overrides })).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+  test('supports a 90-day inclusive period over a leap day', async () => {
+    const urls: string[] = [];
+    globalThis.fetch = mock(async (url: unknown) => {
+      urls.push(String(url));
+      return response([redditRow], 90);
+    }) as unknown as typeof fetch;
+    const result = await invoke({ ...input, from: '2024-01-01', to: '2024-03-30' });
     expect(result.data.period_days).toBe(90);
-    expect(result.data.requested_sources).toEqual(['reddit']);
-    expect(result.data.stocks[0]).toMatchObject({
-      ticker: 'TSLA',
-      average_buzz: 70.3,
-      average_bullish_pct: 55.0,
-      sources_with_data: 1,
-      sources_requested: 1,
-    });
-  });
-});
-
-describe('social_sentiment registry gating', () => {
-  afterEach(() => {
-    if (originalAdanosApiKey === undefined) {
-      delete process.env.ADANOS_API_KEY;
-    } else {
-      process.env.ADANOS_API_KEY = originalAdanosApiKey;
-    }
-  });
-
-  test('does not register social_sentiment without ADANOS_API_KEY', () => {
-    delete process.env.ADANOS_API_KEY;
-    const toolNames = getToolRegistry('gpt-5.4').map((tool) => tool.name);
-    expect(toolNames).not.toContain('social_sentiment');
-  });
-
-  test('registers social_sentiment when ADANOS_API_KEY is set', () => {
-    process.env.ADANOS_API_KEY = 'sk_test_adanos';
-    const toolNames = getToolRegistry('gpt-5.4').map((tool) => tool.name);
-    expect(toolNames).toContain('social_sentiment');
+    expect(urls).toEqual(['https://api.adanos.com/reddit/stocks/v1/compare?tickers=TSLA&from=2024-01-01&to=2024-03-30']);
   });
 });

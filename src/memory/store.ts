@@ -23,6 +23,10 @@ export class MemoryStore {
     return join(this.baseDir, MEMORY_DIRNAME);
   }
 
+  getChatHistoryPath(): string {
+    return join(this.baseDir, 'messages', 'chat_history.json');
+  }
+
   getLongTermMemoryPath(): string {
     return join(this.getMemoryDir(), LONG_TERM_FILE);
   }
@@ -74,6 +78,15 @@ export class MemoryStore {
     const updated = content.replace(textToDelete, '').replace(/\n{3,}/g, '\n\n');
     await this.writeMemoryFile(path, updated);
     return true;
+  }
+
+  /**
+   * Whether a bare filename is one of the markdown files this store manages
+   * (MEMORY.md or a daily YYYY-MM-DD.md). Used to scope directory watching so
+   * it ignores the SQLite index and other non-memory files in the same dir.
+   */
+  isManagedMemoryFile(name: string): boolean {
+    return name === LONG_TERM_FILE || DAILY_FILE_RE.test(name);
   }
 
   async listMemoryFiles(): Promise<string[]> {
