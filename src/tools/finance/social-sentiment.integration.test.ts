@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from 'bun:test';
+import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,7 @@ import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { getToolRegistry, getTools, getToolConcurrencyMap, buildCompactToolDescriptions } from '../registry.js';
 import { buildSystemPrompt } from '../../agent/prompts.js';
 import { AgentToolExecutor } from '../../agent/tool-executor.js';
+import type { AgentEvent } from '../../agent/types.js';
 import { createRunContext } from '../../agent/run-context.js';
 import { exceedsSizeCap, persistLargeResult, buildPersistedContent } from '../../utils/tool-result-storage.js';
 
@@ -55,7 +56,7 @@ test('native executor returns and stores source identity, nulls, and provenance 
     const registry = getToolRegistry('gpt-5.5');
     const executor = new AgentToolExecutor(new Map(registry.map((entry) => [entry.name, entry.tool])), getToolConcurrencyMap('gpt-5.5'));
     const context = createRunContext('synthetic social research');
-    const events = [];
+    const events: AgentEvent[] = [];
     for await (const event of executor.executeAll(new AIMessage({
       content: '', tool_calls: [{ id: 'synthetic-call', name: 'social_sentiment', args: {
         tickers: ['TSLA', 'NVDA'], from: '2026-11-01', to: '2026-11-01', sources: ['reddit'],
@@ -89,6 +90,78 @@ test('native executor returns and stores source identity, nulls, and provenance 
     } while (byteOffset !== undefined);
     expect(restored).toBe(end.result);
   } finally {
+    process.chdir(originalCwd);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+test.each(['caller_abort', 'provider_timeout'] as const)('native execution distinguishes %s after one source has settled', async (mode) => {
+  const temporary = mkdtempSync(join(tmpdir(), 'dexter-cancel-'));
+  process.chdir(temporary);
+  const caller = new AbortController();
+  const providerTimers: AbortController[] = [];
+  const timer = spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+    const controller = new AbortController();
+    providerTimers.push(controller);
+    return controller.signal;
+  });
+  let markBodyRead!: () => void;
+  const bodyRead = new Promise<void>((resolve) => { markBodyRead = resolve; });
+  let markPending!: () => void;
+  const pendingSource = new Promise<void>((resolve) => { markPending = resolve; });
+  try {
+    process.env.ADANOS_API_KEY = 'synthetic-adanos-key';
+    globalThis.fetch = mock(async (url: unknown, init?: RequestInit) => {
+      if (String(url).includes('/reddit/')) {
+        const response = Response.json({ period_days: 1, stocks: [{ ticker: 'TSLA', mentions: 2 }] });
+        const json = response.json.bind(response);
+        response.json = async () => {
+          const payload = await json();
+          markBodyRead();
+          return payload;
+        };
+        return response;
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error('Missing native request signal');
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        markPending();
+      });
+    }) as unknown as typeof fetch;
+    const registry = getToolRegistry('gpt-5.5');
+    const executor = new AgentToolExecutor(new Map(registry.map((entry) => [entry.name, entry.tool])), getToolConcurrencyMap('gpt-5.5'), caller.signal);
+    const context = createRunContext('synthetic cancellation research');
+    const events: AgentEvent[] = [];
+    const execution = (async () => {
+      for await (const event of executor.executeAll(new AIMessage({
+        content: '', tool_calls: [{ id: 'cancel-call', name: 'social_sentiment', args: {
+          tickers: ['TSLA'], from: '2026-11-01', to: '2026-11-01', sources: ['reddit', 'x'],
+        } }],
+      }), context)) events.push(event);
+    })();
+    await Promise.all([bodyRead, pendingSource]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (mode === 'caller_abort') caller.abort(new Error('synthetic private caller reason'));
+    else providerTimers[1].abort(new DOMException('synthetic private provider reason', 'TimeoutError'));
+    await execution;
+    const stored = context.scratchpad.getToolCallRecords();
+    expect(stored).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toContain('synthetic private');
+    expect(stored[0].result).not.toContain('synthetic private');
+    if (mode === 'caller_abort') {
+      expect(events.some((event) => event.type === 'tool_end')).toBe(false);
+      expect(events.find((event) => event.type === 'tool_error')).toMatchObject({ error: '[social_sentiment] Request cancelled' });
+      expect(stored[0].result).toBe('Error: [social_sentiment] Request cancelled');
+    } else {
+      expect(caller.signal.aborted).toBe(false);
+      expect(events.some((event) => event.type === 'tool_error')).toBe(false);
+      const result = JSON.parse(stored[0].result);
+      expect(result.data.stocks[0].sources.reddit).toMatchObject({ status: 'ok', mentions: 2 });
+      expect(result.data.stocks[0].sources.x).toEqual({ status: 'error', error: 'Request cancelled or timed out' });
+    }
+  } finally {
+    timer.mockRestore();
     process.chdir(originalCwd);
     rmSync(temporary, { recursive: true, force: true });
   }

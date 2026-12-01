@@ -110,6 +110,7 @@ export const socialSentimentTool = new DynamicStructuredTool({
     input.tickers = [...new Set(input.tickers)];
     const sources = [...new Set(input.sources)];
     const results = await Promise.all(sources.map((source) => callAdanosCompare(source, input, apiKey, config?.signal)));
+    if (config?.signal?.aborted) throw new DOMException('[social_sentiment] Request cancelled', 'AbortError');
     const successful = results.filter((result) => 'rows' in result);
     if (!successful.length) {
       throw new Error(`[social_sentiment] All requested sentiment sources failed (${results.map((result) =>
