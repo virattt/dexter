@@ -9,6 +9,7 @@ export { getInsiderOwnership } from './insider_ownership.js';
 export { getInstitutionalHoldings, getInstitutionalInvestors } from './institutional_holdings.js';
 export { getBeneficialOwnership } from './beneficial_ownership.js';
 export { getEarnings } from './earnings.js';
+export { socialSentimentTool, SOCIAL_SENTIMENT_DESCRIPTION } from './social-sentiment.js';
 export { createGetFinancials } from './get-financials.js';
 export { createGetMarketData } from './get-market-data.js';
 export { createReadFilings } from './read-filings.js';

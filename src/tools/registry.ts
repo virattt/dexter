@@ -1,5 +1,5 @@
 import { StructuredToolInterface } from '@langchain/core/tools';
-import { createGetFinancials, createGetMarketData, createReadFilings, createScreenStocks } from './finance/index.js';
+import { createGetFinancials, createGetMarketData, createReadFilings, createScreenStocks, socialSentimentTool, SOCIAL_SENTIMENT_DESCRIPTION } from './finance/index.js';
 import { exaSearch, perplexitySearch, tavilySearch, langSearch, WEB_SEARCH_DESCRIPTION, xSearchTool, X_SEARCH_DESCRIPTION } from './search/index.js';
 import { createWebSearchTool, type WebSearchProvider } from './search/web-search.js';
 import { getSetting } from '../utils/config.js';
@@ -201,6 +201,16 @@ export function getToolRegistry(model: string): RegisteredTool[] {
       tool: xSearchTool,
       description: X_SEARCH_DESCRIPTION,
       compactDescription: 'Search X/Twitter for tweets, profiles, and threads.',
+      concurrencySafe: true,
+    });
+  }
+
+  if (process.env.ADANOS_API_KEY?.trim()) {
+    tools.push({
+      name: 'social_sentiment',
+      tool: socialSentimentTool,
+      description: SOCIAL_SENTIMENT_DESCRIPTION,
+      compactDescription: 'Compare source-specific stock attention and sentiment on Reddit, X/Twitter, or Polymarket over explicit UTC dates. Not prices or trading signals.',
       concurrencySafe: true,
     });
   }
