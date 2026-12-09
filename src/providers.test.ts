@@ -38,6 +38,7 @@ describe('MiniMax provider registration', () => {
 
     expect(models.map((model) => model.id)).toEqual([
       'minimax:MiniMax-M3.1-Flash',
+      'minimax:MiniMax-M4',
       'minimax:MiniMax-M3',
     ]);
     expect(models[0]).toMatchObject({
@@ -53,6 +54,13 @@ describe('MiniMax provider registration', () => {
       thinking: ['adaptive'],
     });
     expect(models[1]).toMatchObject({
+      displayName: 'MiniMax M4',
+      contextWindow: 1_000_000,
+      pricingUsdPerMillionTokens: { input: 0.8, output: 3.1, cacheRead: 0.05, cacheWrite: null },
+      inputModalities: ['text', 'image', 'video'],
+      thinking: ['adaptive'],
+    });
+    expect(models[2]).toMatchObject({
       displayName: 'MiniMax M3',
       contextWindow: 1_000_000,
       pricingUsdPerMillionTokens: {

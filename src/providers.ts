@@ -134,6 +134,19 @@ export const PROVIDERS: ProviderDef[] = [
         thinking: ['adaptive'],
       },
       {
+        id: 'minimax:MiniMax-M4',
+        displayName: 'MiniMax M4',
+        contextWindow: 1_000_000,
+        pricingUsdPerMillionTokens: {
+          input: 0.8,
+          output: 3.1,
+          cacheRead: 0.05,
+          cacheWrite: null,
+        },
+        inputModalities: ['text', 'image', 'video'],
+        thinking: ['adaptive'],
+      },
+      {
         id: 'minimax:MiniMax-M3',
         displayName: 'MiniMax M3',
         contextWindow: 1_000_000,

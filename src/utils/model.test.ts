@@ -45,9 +45,10 @@ describe('Anthropic model catalog', () => {
 });
 
 describe('MiniMax model catalog', () => {
-  test('offers MiniMax M3.1 Flash and M3 with Flash as the default', () => {
+  test('offers the current MiniMax models with Flash as the default', () => {
     expect(getModelIdsForProvider('minimax')).toEqual([
       'minimax:MiniMax-M3.1-Flash',
+      'minimax:MiniMax-M4',
       'minimax:MiniMax-M3',
     ]);
     expect(getDefaultModelForProvider('minimax')).toBe('minimax:MiniMax-M3.1-Flash');

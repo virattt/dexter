@@ -132,7 +132,7 @@ describe('MiniMax HTTP requests', () => {
           const defaultModel = getDefaultModelForProvider('minimax')!;
           expect(defaultModel).toBe('minimax:MiniMax-M3.1-Flash');
           expect(getFastModel('minimax', 'saved-model')).toBe(defaultModel);
-          for (const model of [defaultModel, 'minimax:MiniMax-M3', 'minimax:MiniMax-M2.7', 'minimax:custom-model']) {
+          for (const model of [defaultModel, 'minimax:MiniMax-M4', 'minimax:MiniMax-M3', 'minimax:MiniMax-M2.7', 'minimax:custom-model']) {
             const result = await callLlmWithMessages([
               new HumanMessage({ content: [
                 { type: 'text', text: 'Describe this image.' },
@@ -148,8 +148,8 @@ describe('MiniMax HTTP requests', () => {
             expect(typeof result.response === 'string' ? result.response : result.response.content).toBe('ok');
             expect(requestUrl).toBe(`${baseUrl}/${format === 'openai' ? 'chat/completions' : 'v1/messages'}`);
             expect(requestBody.model).toBe(model.replace(/^minimax:/, ''));
-            // Flash requires adaptive thinking; retain other models' existing SDK defaults.
-            if (format === 'anthropic' && model === defaultModel) {
+            // Flash and M4 require adaptive thinking.
+            if (format === 'anthropic' && (model === defaultModel || model === 'minimax:MiniMax-M4')) {
               expect(requestBody.thinking).toEqual({ type: 'adaptive' });
             } else if (format === 'anthropic') {
               // Newer SDKs omit this default instead of serializing disabled.
@@ -182,7 +182,7 @@ describe('MiniMax HTTP requests', () => {
               expect(messages[2]?.content).toContainEqual({ type: 'tool_result', tool_use_id: 'call_test', content: 'saved tool result' });
             }
           }
-          expect(fetchMock).toHaveBeenCalledTimes(4);
+          expect(fetchMock).toHaveBeenCalledTimes(5);
         } finally {
           fetchMock.mockRestore();
           for (const [key, value] of Object.entries(previous)) {
