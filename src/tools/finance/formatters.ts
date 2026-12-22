@@ -98,6 +98,12 @@ export function formatBalanceSheets(data: unknown, args?: Rec): string {
   return lines.join('\n');
 }
 
+function cashFlowAmount(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}
+
 export function formatCashFlowStatements(data: unknown, args?: Rec): string {
   const items = Array.isArray(data) ? data : [];
   if (items.length === 0) return 'No cash flow data available.';
@@ -106,11 +112,13 @@ export function formatCashFlowStatements(data: unknown, args?: Rec): string {
   lines.push('| Period | Op CF | CapEx | FCF |');
   lines.push('|--------|-------|-------|-----|');
   for (const row of items as Rec[]) {
-    const opCF = Number(row.operating_cash_flow ?? row.net_cash_flow_from_operations ?? 0);
+    const opCF = cashFlowAmount(row.operating_cash_flow) ?? cashFlowAmount(row.net_cash_flow_from_operations);
     // capital_expenditure is often null; the capex outflow lands in
     // property_plant_and_equipment. Prefer the API's own free_cash_flow.
-    const capex = Math.abs(Number(row.capital_expenditure ?? row.property_plant_and_equipment ?? 0));
-    const fcf = row.free_cash_flow != null ? Number(row.free_cash_flow) : opCF - capex;
+    const outflow = cashFlowAmount(row.capital_expenditure) ?? cashFlowAmount(row.property_plant_and_equipment);
+    const capex = outflow == null ? null : Math.abs(outflow);
+    const fcf = cashFlowAmount(row.free_cash_flow) ??
+      (opCF != null && capex != null ? opCF - capex : null);
     lines.push(`| ${fmtPeriod(row)} | ${fmtNum(opCF)} | ${fmtNum(capex)} | ${fmtNum(fcf)} |`);
   }
   return lines.join('\n');
