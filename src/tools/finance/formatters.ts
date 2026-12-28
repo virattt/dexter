@@ -177,10 +177,10 @@ export function formatStockPrices(data: unknown): string {
   const items = Array.isArray(data) ? data : [];
   if (items.length === 0) return 'No price history available.';
   const lines = ['Price History', ''];
-  lines.push('| Date | Open | Close | Volume |');
-  lines.push('|------|------|-------|--------|');
+  lines.push('| Date | Open | High | Low | Close | Volume |');
+  lines.push('|------|------|------|-----|-------|--------|');
   for (const row of items.slice(0, 20) as Rec[]) {
-    lines.push(`| ${row.time ?? row.date ?? '—'} | ${fmtPrice(row.open)} | ${fmtPrice(row.close)} | ${fmtNum(row.volume)} |`);
+    lines.push(`| ${row.time ?? row.date ?? '—'} | ${fmtPrice(row.open)} | ${fmtPrice(row.high)} | ${fmtPrice(row.low)} | ${fmtPrice(row.close)} | ${fmtNum(row.volume)} |`);
   }
   if (items.length > 20) lines.push(`... and ${items.length - 20} more rows`);
   return lines.join('\n');
