@@ -10,16 +10,16 @@
 // Number formatting helpers
 // ---------------------------------------------------------------------------
 
-function fmtNum(n: unknown): string {
+function fmtNum(n: unknown, digits = 1): string {
   if (n === null || n === undefined) return '—';
   const num = Number(n);
   if (isNaN(num)) return '—';
   const abs = Math.abs(num);
   const sign = num < 0 ? '-' : '';
-  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(1)}T`;
-  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)}K`;
+  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(digits)}T`;
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(digits)}B`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(digits)}M`;
+  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(digits)}K`;
   return `${sign}${abs.toFixed(0)}`;
 }
 
@@ -90,10 +90,11 @@ export function formatBalanceSheets(data: unknown, args?: Rec): string {
   if (items.length === 0) return 'No balance sheet data available.';
   const ticker = (args?.ticker as string)?.toUpperCase() ?? '';
   const lines = [`${ticker} Balance Sheet`, ''];
-  lines.push('| Period | Total Assets | Total Liab | Equity | Cash |');
-  lines.push('|--------|-------------|------------|--------|------|');
+  // Debt, investments and shares feed net debt and per-share value in the DCF skill.
+  lines.push('| Period | Total Assets | Total Liab | Equity | Cash | ST Investments | Total Debt | Shares Out |');
+  lines.push('|--------|-------------|------------|--------|------|----------------|------------|------------|');
   for (const row of items as Rec[]) {
-    lines.push(`| ${fmtPeriod(row)} | ${fmtNum(row.total_assets)} | ${fmtNum(row.total_liabilities)} | ${fmtNum(row.shareholders_equity ?? row.total_equity)} | ${fmtNum(row.cash_and_equivalents)} |`);
+    lines.push(`| ${fmtPeriod(row)} | ${fmtNum(row.total_assets)} | ${fmtNum(row.total_liabilities)} | ${fmtNum(row.shareholders_equity ?? row.total_equity)} | ${fmtNum(row.cash_and_equivalents)} | ${fmtNum(row.current_investments)} | ${fmtNum(row.total_debt)} | ${fmtNum(row.outstanding_shares, 2)} |`);
   }
   return lines.join('\n');
 }
@@ -134,7 +135,7 @@ export function formatKeyRatios(data: unknown, args?: Rec): string {
   if (Object.keys(d).length === 0) return 'No key metrics available.';
   const ticker = ((d.ticker ?? args?.ticker) as string)?.toUpperCase() ?? '';
   const lines = [`${ticker} Key Metrics`];
-  lines.push(`- Market Cap: ${fmtNum(d.market_cap)}`);
+  lines.push(`- Market Cap: ${fmtNum(d.market_cap)} | EV: ${fmtNum(d.enterprise_value)}`);
   lines.push(`- P/E: ${fmtRatio(d.price_to_earnings_ratio)} | P/S: ${fmtRatio(d.price_to_sales_ratio)} | P/B: ${fmtRatio(d.price_to_book_ratio)} | EPS: ${fmtPrice(d.earnings_per_share)}`);
   lines.push(`- Revenue Growth: ${fmtPct(d.revenue_growth)} | Earnings Growth: ${fmtPct(d.earnings_growth)}`);
   if (d.gross_margin !== undefined || d.operating_margin !== undefined || d.net_margin !== undefined) {
@@ -142,6 +143,9 @@ export function formatKeyRatios(data: unknown, args?: Rec): string {
   }
   if (d.return_on_equity !== undefined) lines.push(`- ROE: ${fmtPct(d.return_on_equity)} | ROIC: ${fmtPct(d.return_on_invested_capital)}`);
   if (d.debt_to_equity !== undefined) lines.push(`- D/E: ${fmtRatio(d.debt_to_equity)}`);
+  if (d.free_cash_flow_growth !== undefined || d.free_cash_flow_per_share !== undefined) {
+    lines.push(`- FCF Growth: ${fmtPct(d.free_cash_flow_growth)} | FCF/Share: ${fmtPrice(d.free_cash_flow_per_share)}`);
+  }
   return lines.join('\n');
 }
 
