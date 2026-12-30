@@ -88,6 +88,21 @@ function findTargetSession(): SessionEntry | null {
 }
 
 /**
+ * Resolve delivery target: explicit per-job target when present, else most
+ * recently updated session (legacy jobs and heartbeat fallback).
+ */
+function resolveDeliveryTarget(job: CronJob): { to: string; accountId: string } | null {
+  if (job.delivery?.to && job.delivery.accountId) {
+    return { to: job.delivery.to, accountId: job.delivery.accountId };
+  }
+  const session = findTargetSession();
+  if (!session?.lastTo || !session.lastAccountId) {
+    return null;
+  }
+  return { to: session.lastTo, accountId: session.lastAccountId };
+}
+
+/**
  * Execute a single cron job: run isolated agent, evaluate suppression,
  * deliver via WhatsApp, apply fulfillment mode, update state.
  */
@@ -107,9 +122,9 @@ export async function executeCronJob(
 
   debugLog(`[cron] executing job "${job.name}" (${job.id})`);
 
-  // 1. Find WhatsApp delivery target
-  const session = findTargetSession();
-  if (!session?.lastTo || !session?.lastAccountId) {
+  // 1. Resolve delivery target
+  const target = resolveDeliveryTarget(job);
+  if (!target) {
     debugLog(`[cron] job ${job.id}: no delivery target, skipping`);
     scheduleNextRun(job, store);
     return;
@@ -117,7 +132,7 @@ export async function executeCronJob(
 
   // 2. Verify outbound allowed
   try {
-    assertOutboundAllowed({ to: session.lastTo, accountId: session.lastAccountId });
+    assertOutboundAllowed({ to: target.to, accountId: target.accountId });
   } catch {
     debugLog(`[cron] job ${job.id}: outbound blocked, skipping`);
     scheduleNextRun(job, store);
@@ -172,11 +187,11 @@ export async function executeCronJob(
     // Deliver via WhatsApp
     const cleaned = cleanMarkdownForWhatsApp(suppResult.cleanedText);
     await sendMessageWhatsApp({
-      to: session.lastTo,
+      to: target.to,
       body: cleaned,
-      accountId: session.lastAccountId,
+      accountId: target.accountId,
     });
-    debugLog(`[cron] job ${job.id}: delivered to ${session.lastTo}`);
+    debugLog(`[cron] job ${job.id}: delivered to ${target.to}`);
 
     // Update suppression state for duplicate detection
     suppState.lastMessageText = suppResult.cleanedText;
