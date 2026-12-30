@@ -56,66 +56,70 @@ const memoryUpdateSchema = z.object({
     .describe('Replacement text. Required for "edit" action.'),
 });
 
-export const memoryUpdateTool = new DynamicStructuredTool({
-  name: 'memory_update',
-  description:
-    'Add, edit, or delete persistent memory entries in MEMORY.md or daily logs.',
-  schema: memoryUpdateSchema,
-  func: async (input) => {
-    const manager = await MemoryManager.get();
-    const file = resolveDisplayName(input.file);
+export function createMemoryUpdateTool(getManager: () => Promise<MemoryManager> = () => MemoryManager.get()): DynamicStructuredTool {
+  return new DynamicStructuredTool({
+    name: 'memory_update',
+    description:
+      'Add, edit, or delete persistent memory entries in MEMORY.md or daily logs.',
+    schema: memoryUpdateSchema,
+    func: async (input) => {
+      const manager = await getManager();
+      const file = resolveDisplayName(input.file);
 
-    switch (input.action) {
-      case 'append': {
-        if (!input.content) {
-          return formatToolResult({ success: false, error: '"content" is required for append.' });
-        }
-        await manager.appendMemory(input.file, input.content);
-        return formatToolResult({
-          success: true,
-          file,
-          message: `Appended ${input.content.length} characters to ${file}`,
-        });
-      }
-
-      case 'edit': {
-        if (!input.old_text || !input.new_text) {
+      switch (input.action) {
+        case 'append': {
+          if (!input.content) {
+            return formatToolResult({ success: false, error: '"content" is required for append.' });
+          }
+          await manager.appendMemory(input.file, input.content);
           return formatToolResult({
-            success: false,
-            error: '"old_text" and "new_text" are required for edit.',
-          });
-        }
-        const edited = await manager.editMemory(input.file, input.old_text, input.new_text);
-        if (!edited) {
-          return formatToolResult({
-            success: false,
+            success: true,
             file,
-            error: `Could not find the specified text in ${file}. Use memory_get to verify the exact content.`,
+            message: `Appended ${input.content.length} characters to ${file}`,
           });
         }
-        return formatToolResult({ success: true, file, message: `Updated entry in ${file}` });
-      }
 
-      case 'delete': {
-        if (!input.old_text) {
-          return formatToolResult({
-            success: false,
-            error: '"old_text" is required for delete.',
-          });
+        case 'edit': {
+          if (!input.old_text || !input.new_text) {
+            return formatToolResult({
+              success: false,
+              error: '"old_text" and "new_text" are required for edit.',
+            });
+          }
+          const edited = await manager.editMemory(input.file, input.old_text, input.new_text);
+          if (!edited) {
+            return formatToolResult({
+              success: false,
+              file,
+              error: `Could not find the specified text in ${file}. Use memory_get to verify the exact content.`,
+            });
+          }
+          return formatToolResult({ success: true, file, message: `Updated entry in ${file}` });
         }
-        const deleted = await manager.deleteMemory(input.file, input.old_text);
-        if (!deleted) {
-          return formatToolResult({
-            success: false,
-            file,
-            error: `Could not find the specified text in ${file}. Use memory_get to verify the exact content.`,
-          });
+
+        case 'delete': {
+          if (!input.old_text) {
+            return formatToolResult({
+              success: false,
+              error: '"old_text" is required for delete.',
+            });
+          }
+          const deleted = await manager.deleteMemory(input.file, input.old_text);
+          if (!deleted) {
+            return formatToolResult({
+              success: false,
+              file,
+              error: `Could not find the specified text in ${file}. Use memory_get to verify the exact content.`,
+            });
+          }
+          return formatToolResult({ success: true, file, message: `Removed entry from ${file}` });
         }
-        return formatToolResult({ success: true, file, message: `Removed entry from ${file}` });
       }
-    }
-  },
-});
+    },
+  });
+}
+
+export const memoryUpdateTool = createMemoryUpdateTool();
 
 function resolveDisplayName(file: string): string {
   if (file === 'long_term') return 'MEMORY.md';

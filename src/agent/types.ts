@@ -68,6 +68,8 @@ export interface AgentConfig {
   sessionApprovedTools?: Set<string>;
   /** Enable/disable persistent memory integration for this run */
   memoryEnabled?: boolean;
+  /** Gateway session key used to scope persistent memory per peer/chat; omit for shared CLI memory. */
+  memorySessionKey?: string;
   /** Message queue for mid-run injection of new user messages. */
   messageQueue?: MessageQueue;
   /**

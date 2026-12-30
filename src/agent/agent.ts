@@ -17,6 +17,9 @@ import { createRunContext, type RunContext } from './run-context.js';
 import { AgentToolExecutor } from './tool-executor.js';
 import { MemoryManager } from '../memory/index.js';
 import { runMemoryFlush, shouldRunMemoryFlush } from '../memory/flush.js';
+import { createMemoryGetTool } from '../tools/memory/memory-get.js';
+import { createMemorySearchTool } from '../tools/memory/memory-search.js';
+import { createMemoryUpdateTool } from '../tools/memory/memory-update.js';
 import { resolveProvider } from '../providers.js';
 
 
@@ -46,6 +49,7 @@ export class Agent {
   private readonly systemPrompt: string;
   private readonly signal?: AbortSignal;
   private readonly memoryEnabled: boolean;
+  private readonly memoryManager?: MemoryManager;
   private readonly messageQueue?: MessageQueue;
   private compactionFailures: number = 0;
 
@@ -54,6 +58,7 @@ export class Agent {
     tools: StructuredToolInterface[],
     systemPrompt: string,
     concurrencyMap: Map<string, boolean>,
+    memoryManager?: MemoryManager,
   ) {
     this.model = config.model ?? DEFAULT_MODEL;
     this.maxIterations = config.maxIterations ?? DEFAULT_MAX_ITERATIONS;
@@ -71,6 +76,7 @@ export class Agent {
     this.systemPrompt = systemPrompt;
     this.signal = config.signal;
     this.memoryEnabled = config.memoryEnabled ?? true;
+    this.memoryManager = memoryManager;
     this.messageQueue = config.messageQueue;
   }
 
@@ -90,6 +96,8 @@ export class Agent {
     // toolMap only holds the (possibly filtered) tools above.
     const concurrencyMap = getToolConcurrencyMap(model);
 
+    const scopedSessionKey = config.memorySessionKey?.trim() || undefined;
+    let memoryManager: MemoryManager | undefined;
     let systemPrompt: string;
     if (config.systemPromptOverride) {
       // Self-contained worker prompt: skip soul, rules, and memory context.
@@ -101,11 +109,22 @@ export class Agent {
       let memoryContext: string | null = null;
 
       if (config.memoryEnabled !== false) {
-        const memoryManager = await MemoryManager.get();
-        memoryFiles = await memoryManager.listFiles();
-        const session = await memoryManager.loadSessionContext();
+        const manager = scopedSessionKey
+          ? await MemoryManager.getForSession(scopedSessionKey)
+          : await MemoryManager.get();
+        memoryManager = manager;
+        memoryFiles = await manager.listFiles();
+        const session = await manager.loadSessionContext();
         if (session.text.trim()) {
           memoryContext = session.text;
+        }
+        if (scopedSessionKey) {
+          const scopedTools: Record<string, StructuredToolInterface> = {
+            memory_search: createMemorySearchTool(async () => manager),
+            memory_get: createMemoryGetTool(async () => manager),
+            memory_update: createMemoryUpdateTool(async () => manager),
+          };
+          tools = tools.map((t) => scopedTools[t.name] ?? t);
         }
       }
 
@@ -119,7 +138,7 @@ export class Agent {
         rulesContent,
       );
     }
-    return new Agent(config, tools, systemPrompt, concurrencyMap);
+    return new Agent(config, tools, systemPrompt, concurrencyMap, memoryManager);
   }
 
   /**
@@ -589,6 +608,7 @@ export class Agent {
         query,
         toolResults: fullToolResults,
         signal: this.signal,
+        manager: this.memoryManager,
       }).catch(() => ({ flushed: false, written: false as const }));
       memoryFlushState.alreadyFlushed = flushResult.flushed;
       yield {

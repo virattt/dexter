@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { MemoryDatabase } from './database.js';
 import { createEmbeddingClient } from './embeddings.js';
 import { MemoryIndexer } from './indexer.js';
 import { hybridSearch } from './search.js';
 import { MemoryStore } from './store.js';
+import { getDexterDir } from '../utils/paths.js';
 import type {
   MemoryReadOptions,
   MemoryReadResult,
@@ -54,6 +57,7 @@ function resolveConfig(): MemoryRuntimeConfig {
 
 export class MemoryManager {
   private static instance: MemoryManager | null = null;
+  private static readonly sessionInstances = new Map<string, Promise<MemoryManager>>();
 
   static async get(): Promise<MemoryManager> {
     if (!MemoryManager.instance) {
@@ -64,12 +68,44 @@ export class MemoryManager {
     return MemoryManager.instance;
   }
 
-  private readonly store = new MemoryStore();
+  /**
+   * Memory manager scoped to one gateway sessionKey. Uses its own directory and
+   * SQLite index so MEMORY.md, daily notes, and indexes never cross sessions.
+   */
+  static getForSession(sessionKey: string): Promise<MemoryManager> {
+    const key = sessionKey.trim();
+    if (!key) {
+      return MemoryManager.get();
+    }
+    let pending = MemoryManager.sessionInstances.get(key);
+    if (!pending) {
+      const scopeHash = createHash('sha256').update(key).digest('hex').slice(0, 16);
+      const baseDir = join(getDexterDir(), 'session-memory', scopeHash);
+      pending = (async () => {
+        const manager = new MemoryManager(resolveConfig(), baseDir);
+        await manager.initialize();
+        return manager;
+      })();
+      MemoryManager.sessionInstances.set(key, pending);
+    }
+    return pending;
+  }
+
+  private readonly store: MemoryStore;
   private db: MemoryDatabase | null = null;
   private indexer: MemoryIndexer | null = null;
   private initError: string | null = null;
 
-  private constructor(private readonly config: MemoryRuntimeConfig) {}
+  private constructor(private readonly config: MemoryRuntimeConfig, baseDir?: string) {
+    this.store = baseDir ? new MemoryStore(baseDir) : new MemoryStore();
+  }
+
+  close(): void {
+    this.indexer?.stopWatching();
+    this.db?.close();
+    this.db = null;
+    this.indexer = null;
+  }
 
   async initialize(): Promise<void> {
     if (!this.config.enabled) {

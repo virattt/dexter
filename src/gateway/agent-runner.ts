@@ -90,6 +90,7 @@ export async function runAgentForMessage(req: AgentRunRequest): Promise<string> 
       channel: req.channel,
       groupContext: req.groupContext,
       memoryEnabled: !isolated,
+      memorySessionKey: isolated ? undefined : req.sessionKey,
       messageQueue: session?.queue,
     });
 
@@ -114,6 +115,7 @@ export async function runAgentForMessage(req: AgentRunRequest): Promise<string> 
         channel: req.channel,
         groupContext: req.groupContext,
         memoryEnabled: !isolated,
+        memorySessionKey: isolated ? undefined : req.sessionKey,
         messageQueue: session.queue,
       });
 

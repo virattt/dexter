@@ -42,6 +42,7 @@ export async function runMemoryFlush(params: {
   query: string;
   toolResults: string;
   signal?: AbortSignal;
+  manager?: MemoryManager;
 }): Promise<{ flushed: boolean; written: boolean; content?: string }> {
   const prompt = `
 Original user query:
@@ -63,7 +64,7 @@ ${MEMORY_FLUSH_PROMPT}
     return { flushed: true, written: false };
   }
 
-  const manager = await MemoryManager.get();
+  const manager = params.manager ?? (await MemoryManager.get());
   await manager.appendDailyMemory(`## Pre-compaction memory flush\n${response}`);
   return { flushed: true, written: true, content: response };
 }
