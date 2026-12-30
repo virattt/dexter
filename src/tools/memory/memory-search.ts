@@ -23,24 +23,28 @@ const memorySearchSchema = z.object({
   query: z.string().describe('Natural language query for memory recall.'),
 });
 
-export const memorySearchTool = new DynamicStructuredTool({
-  name: 'memory_search',
-  description:
-    'Search persistent memory (MEMORY.md + daily logs + past conversation transcripts) with hybrid semantic + keyword retrieval.',
-  schema: memorySearchSchema,
-  func: async (input) => {
-    const manager = await MemoryManager.get();
-    if (!manager.isAvailable()) {
-      return formatToolResult({
-        results: [],
-        disabled: true,
-        error: manager.getUnavailableReason() ?? 'Memory search unavailable.',
-      });
-    }
+export function createMemorySearchTool(getManager: () => Promise<MemoryManager> = () => MemoryManager.get()): DynamicStructuredTool {
+  return new DynamicStructuredTool({
+    name: 'memory_search',
+    description:
+      'Search persistent memory (MEMORY.md + daily logs + past conversation transcripts) with hybrid semantic + keyword retrieval.',
+    schema: memorySearchSchema,
+    func: async (input) => {
+      const manager = await getManager();
+      if (!manager.isAvailable()) {
+        return formatToolResult({
+          results: [],
+          disabled: true,
+          error: manager.getUnavailableReason() ?? 'Memory search unavailable.',
+        });
+      }
 
-    const results = await manager.search(input.query);
-    return formatToolResult({
-      results,
-    });
-  },
-});
+      const results = await manager.search(input.query);
+      return formatToolResult({
+        results,
+      });
+    },
+  });
+}
+
+export const memorySearchTool = createMemorySearchTool();
