@@ -2,6 +2,8 @@ import { Agent } from '../agent/agent.js';
 import { InMemoryChatHistory } from '../utils/in-memory-chat-history.js';
 import { createMessageQueue, type MessageQueue, type QueuePriority } from '../utils/message-queue.js';
 import { HEARTBEAT_OK_TOKEN } from './heartbeat/suppression.js';
+import { runWithCronContext } from '../cron/context.js';
+import type { CronDeliveryTarget } from '../cron/types.js';
 import type { AgentEvent } from '../agent/types.js';
 import type { GroupContext } from '../agent/prompts.js';
 
@@ -69,6 +71,8 @@ export type AgentRunRequest = {
   isolatedSession?: boolean;
   channel?: string;
   groupContext?: GroupContext;
+  /** Delivery destination of this chat session, used to bind cron jobs created during the turn. */
+  deliveryTarget?: CronDeliveryTarget;
 };
 
 export async function runAgentForMessage(req: AgentRunRequest): Promise<string> {
@@ -139,12 +143,14 @@ export async function runAgentForMessage(req: AgentRunRequest): Promise<string> 
     }
   };
 
+  const runInContext = () => runWithCronContext({ sessionKey: req.sessionKey, deliveryTarget: req.deliveryTarget }, run);
+
   if (session) {
     // Serialize per-session turns while allowing cross-session concurrency.
-    session.tail = session.tail.then(run, run);
+    session.tail = session.tail.then(runInContext, runInContext);
     await session.tail;
   } else {
-    await run();
+    await runInContext();
   }
   return finalAnswer;
 }

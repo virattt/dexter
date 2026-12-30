@@ -83,11 +83,12 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
   });
 
   const storePath = resolveSessionStorePath(route.agentId);
+  const outboundTarget = isGroup ? inbound.chatId : inbound.replyToJid;
   upsertSessionMeta({
     storePath,
     sessionKey: route.sessionKey,
     channel: 'whatsapp',
-    to: inbound.from,
+    to: outboundTarget,
     accountId: route.accountId,
     agentId: route.agentId,
   });
@@ -119,7 +120,6 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
   try {
     // Defense-in-depth: verify outbound destination is allowed before any messaging
     // For groups, use chatId (the group JID); for DMs, use replyToJid
-    const outboundTarget = isGroup ? inbound.chatId : inbound.replyToJid;
     try {
       assertOutboundAllowed({ to: outboundTarget, accountId: inbound.accountId });
     } catch (error) {
@@ -176,6 +176,7 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
       modelProvider,
       channel: 'whatsapp',
       groupContext,
+      deliveryTarget: { channel: 'whatsapp', to: outboundTarget, accountId: inbound.accountId },
     });
     const durationMs = Date.now() - startedAt;
     debugLog(`[gateway] agent answer length=${answer.length}`);

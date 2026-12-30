@@ -39,6 +39,15 @@ export type CronJobState = {
   scheduleErrorCount: number;
 };
 
+// --- Delivery ---
+
+export type CronDeliveryTarget = {
+  channel: 'whatsapp';
+  to: string;
+  accountId: string;
+  sessionKey?: string;
+};
+
 // --- Job ---
 
 export type CronJob = {
@@ -52,6 +61,8 @@ export type CronJob = {
   payload: CronPayload;
   fulfillment: FulfillmentMode;
   activeHours?: ActiveHours;
+  /** Fixed destination for jobs created in a session; omitted jobs use most recent session fallback. */
+  delivery?: CronDeliveryTarget;
   state: CronJobState;
 };
 

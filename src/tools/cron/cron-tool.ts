@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { loadCronStore, saveCronStore } from '../../cron/store.js';
 import { computeNextRunAtMs } from '../../cron/schedule.js';
 import { executeCronJob } from '../../cron/executor.js';
-import type { CronJob, CronSchedule } from '../../cron/types.js';
+import { getCronContext } from '../../cron/context.js';
+import type { CronDeliveryTarget, CronJob, CronSchedule } from '../../cron/types.js';
 
 export const CRON_TOOL_DESCRIPTION = `
 Manage scheduled/recurring tasks (cron jobs) that run automatically.
@@ -111,6 +112,11 @@ export const cronTool = new DynamicStructuredTool({
           return 'Error: the specified time is in the past.';
         }
 
+        const ctx = getCronContext();
+        const delivery: CronDeliveryTarget | undefined = ctx?.deliveryTarget
+          ? { ...ctx.deliveryTarget, sessionKey: ctx.sessionKey }
+          : undefined;
+
         const job: CronJob = {
           id,
           name: input.name,
@@ -125,6 +131,7 @@ export const cronTool = new DynamicStructuredTool({
             modelProvider: input.modelProvider,
           },
           fulfillment: input.fulfillment ?? 'keep',
+          ...(delivery ? { delivery } : {}),
           state: {
             nextRunAtMs,
             consecutiveErrors: 0,
@@ -136,7 +143,8 @@ export const cronTool = new DynamicStructuredTool({
         saveCronStore(store);
 
         const nextStr = nextRunAtMs ? new Date(nextRunAtMs).toISOString() : 'pending';
-        return `Created job "${job.name}" (id: ${job.id}, fulfillment: ${job.fulfillment}). Next run: ${nextStr}`;
+        const deliveryStr = delivery ? `. Delivery: WhatsApp ${delivery.to}` : '';
+        return `Created job "${job.name}" (id: ${job.id}, fulfillment: ${job.fulfillment}). Next run: ${nextStr}${deliveryStr}`;
       }
 
       case 'update': {
@@ -228,6 +236,9 @@ function formatJobSummary(job: CronJob): string {
     `  Next run: ${nextRun}`,
     `  Last run: ${lastRun} (${job.state.lastRunStatus ?? 'never'})`,
   ];
+  if (job.delivery) {
+    lines.push(`  Delivery: WhatsApp ${job.delivery.to}`);
+  }
   if (job.state.consecutiveErrors > 0) {
     lines.push(`  Errors: ${job.state.consecutiveErrors} consecutive`);
   }
