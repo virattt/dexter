@@ -12,6 +12,7 @@ import { writeFileTool, WRITE_FILE_DESCRIPTION } from './filesystem/write-file.j
 import { editFileTool, EDIT_FILE_DESCRIPTION } from './filesystem/edit-file.js';
 import { GET_FINANCIALS_DESCRIPTION } from './finance/get-financials.js';
 import { GET_MARKET_DATA_DESCRIPTION } from './finance/get-market-data.js';
+import { solanaSwapQuote } from './finance/solana-swap-quote.js';
 import { READ_FILINGS_DESCRIPTION } from './finance/read-filings.js';
 import { SCREEN_STOCKS_DESCRIPTION } from './finance/screen-stocks.js';
 import { heartbeatTool, HEARTBEAT_TOOL_DESCRIPTION } from './heartbeat/heartbeat-tool.js';
@@ -160,6 +161,16 @@ export function getToolRegistry(model: string): RegisteredTool[] {
       concurrencySafe: false,
     },
   ];
+
+  if (process.env.BITPONT_QUOTES_ENABLED === 'true') {
+    tools.push({
+      name: solanaSwapQuote.name,
+      tool: solanaSwapQuote,
+      description: solanaSwapQuote.description,
+      compactDescription: 'Indicative SOL/USDC swap quotes on Solana via Bitpont. No trades.',
+      concurrencySafe: true,
+    });
+  }
 
   // Build web_search as a fallback chain over whichever providers have keys configured.
   // The user's preferred provider (set via /search) is tried first; the others act as fallbacks.
