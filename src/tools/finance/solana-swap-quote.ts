@@ -73,10 +73,12 @@ export const solanaSwapQuote = new DynamicStructuredTool({
       const minimum = BigInt(data.minOut);
       // The provider can round a fee on net output by one smallest unit.
       const expectedFee = data.fee.side === 'input' ? input * 40n / 10_000n : output * 40n / 9_960n;
-      const difference = BigInt(data.fee.amount) - expectedFee;
+      const reportedFee = BigInt(data.fee.amount);
+      if (data.fee.side === 'input' && reportedFee >= input) return unavailable();
+      const difference = reportedFee - expectedFee;
       if (difference < -1n || difference > 1n) return unavailable();
       // Discard old quotes even when the provider omits an explicit expiry.
-      if (Math.abs(now - servedAt) >= 20_000 || (data.expiresAt !== undefined && data.expiresAt <= now)
+      if (Math.abs(now - servedAt) >= 20_000 || (data.expiresAt !== undefined && data.expiresAt <= Math.max(now, servedAt))
         || data.inputMint !== inputMint || data.outputMint !== outputMint || data.amount !== input.toString()
         || data.fee.mint !== tokens[feeToken].mint || minimum > output
         || minimum < output * BigInt(10_000 - slippageBps) / 10_000n) return unavailable();

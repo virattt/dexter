@@ -76,3 +76,19 @@ test('fails closed on unavailable, stale or mismatched quotes', async () => {
   mockFetch(async () => new Response('unavailable', { status: 429 }));
   expect((await invoke()).data.error).toBeDefined();
 });
+
+test('rejects a quote that expired before it was served despite clock skew', async () => {
+  const servedAt = Date.now() + 10_000;
+  mockFetch(async () => Response.json({
+    ...reply(), servedAt, data: { ...data, expiresAt: servedAt - 1 },
+  }));
+  expect((await invoke()).data.error).toBeDefined();
+});
+
+test('rejects an input fee that consumes the entire one-lamport sale', async () => {
+  const fee = { ...data.fee, side: 'input', mint: sol, amount: '1' };
+  mockFetch(async () => Response.json({
+    ...reply(), data: { ...data, amount: '1', outAmount: '1', minOut: '1', fee },
+  }));
+  expect((await invoke('0.000000001')).data.error).toBeDefined();
+});
